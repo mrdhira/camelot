@@ -11,7 +11,7 @@ require (
 	github.com/a-h/templ v0.3.1118
 	github.com/axadrn/shadcn-templ/v2 v2.0.1
 	github.com/yuin/goldmark/v2 v2.1.16
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
