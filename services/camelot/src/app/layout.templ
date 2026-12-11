@@ -17,6 +17,7 @@ const (
 	NavBoard    = "board"
 	NavInsights = "insights"
 	NavDocs     = "docs"
+	NavHomelab  = "homelab"
 )
 
 // navItem is one link of the header.
@@ -32,6 +33,7 @@ var navItems = []navItem{
 	{Key: NavBoard, Label: "Board", Href: "/board"},
 	{Key: NavInsights, Label: "Insights", Href: "/insights"},
 	{Key: NavDocs, Label: "Documents", Short: "Docs", Href: "/docs"},
+	{Key: NavHomelab, Label: "Homelab", Href: "/homelab"},
 }
 
 // PaletteID is the ⌘K palette dialog.
@@ -130,7 +132,7 @@ templ navLabel(item navItem, unread int) {
 		{ item.Label }
 	}
 	if item.Key == NavCockpit && unread > 0 {
-		<span data-unread class="ml-1 rounded-full bg-tone-new px-1.5 text-[11px] font-semibold tabular-nums text-tone-new-on">{ itoa(unread) }<span class="sr-only"> updates</span></span>
+		<span data-unread class="ml-1 rounded-full bg-tone-new px-1.5 text-[11px] font-semibold tabular-nums text-tone-new-on">{ itoa(unread) }<span class="sr-only">updates</span></span>
 	}
 }
 

@@ -18,6 +18,8 @@ import (
 	"github.com/Wigata-Intech/w-tools/logger"
 
 	"github.com/mrdhira/camelot/services/camelot/config"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertrepository"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentrepository"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/docrepository"
@@ -53,6 +55,7 @@ func Root(out, logOut io.Writer) *cli.Command {
 			backupCommand(load, out, logOut),
 			importBoardCommand(load, out, logOut),
 			exportBoardCommand(load, out, logOut),
+			homelabCommand(load, out, logOut),
 			mcpCommand(load, out, logOut),
 			probeCommand(load),
 		},
@@ -69,6 +72,7 @@ type deps struct {
 	insights insightservice.Service
 	feed     feedservice.Service
 	comments commentservice.Service
+	alerts   alertservice.Service
 }
 
 // open loads the settings, opens and migrates the database, takes the
@@ -86,7 +90,7 @@ func open(ctx context.Context, load func() (*config.Config, error), logOut io.Wr
 	if err != nil {
 		return nil, err
 	}
-	for _, set := range []sqlitedb.MigrationSet{taskrepository.Migrations, docrepository.Migrations, feedrepository.Migrations, commentrepository.Migrations} {
+	for _, set := range []sqlitedb.MigrationSet{taskrepository.Migrations, docrepository.Migrations, feedrepository.Migrations, commentrepository.Migrations, alertrepository.Migrations} {
 		if err := sqlitedb.Migrate(ctx, log, db, set); err != nil {
 			_ = db.Close()
 			return nil, err
@@ -107,6 +111,7 @@ func open(ctx context.Context, load func() (*config.Config, error), logOut io.Wr
 		insights: insightservice.New(taskSvc, docSvc),
 		feed:     feedservice.New(feedrepository.NewSQLite(db), taskSvc, docSvc, commentSvc),
 		comments: commentSvc,
+		alerts:   alertservice.New(alertservice.Config{DedupeWindow: cfg.Homelab.DedupeWindow}, alertrepository.NewSQLite(db)),
 	}, nil
 }
 

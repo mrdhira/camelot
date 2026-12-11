@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -17,6 +18,15 @@ import (
 
 // DefaultListen is the web server's default address: loopback only.
 const DefaultListen = "127.0.0.1:7700"
+
+// DefaultHomelabListen is the webhook receiver's default address: loopback only.
+const DefaultHomelabListen = "127.0.0.1:8644"
+
+// SignatureHeader is the V2 signature header; LegacySignatureHeader (V1, body-only, replayable) is refused.
+const (
+	SignatureHeader       = "X-Webhook-Signature-V2"
+	LegacySignatureHeader = "X-Webhook-Signature"
+)
 
 // DefaultDocRoots are the document roots, relative to the vault.
 var DefaultDocRoots = []string{"wiki/wigata-intech", "workspaces/wigata-monolithic/docs/trd"}
@@ -33,6 +43,28 @@ type Config struct {
 	Actor       string
 	Zone        *time.Location
 	LogLevel    slog.Level
+	Homelab     Homelab
+}
+
+// Homelab is the homelab alert module's settings.
+type Homelab struct {
+	// Enabled starts the webhook receiver with serve.
+	Enabled bool
+	// Listen is the webhook receiver's address.
+	Listen string
+	// DB is the Python pipeline's dita.db, the default source of "homelab import"; read only.
+	DB string
+	// DedupeWindow is how long after an alert closes a repeat reopens it.
+	DedupeWindow time.Duration
+	Routes       []Route
+}
+
+// Route is one webhook route: POST /webhooks/{Path}, signed with the secret in
+// the environment variable SecretEnv, the signature in header Header.
+type Route struct {
+	Path      string
+	SecretEnv string
+	Header    string
 }
 
 // Loader holds the declared flags until Load validates them.
@@ -46,11 +78,18 @@ type Loader struct {
 	actor    *string
 	zone     *string
 	logLevel *string
+	homelab  struct {
+		enabled *bool
+		listen  *string
+		db      *string
+		dedupe  *int
+		routes  *[]string
+	}
 }
 
 // Declare declares the flags on fs.
 func Declare(fs *cli.FlagSet) *Loader {
-	return &Loader{
+	l := &Loader{
 		vault:    fs.String("vault", "", "the vault root (dita-os); default: the nearest parent of the working directory holding tasks/TASK.md"),
 		db:       fs.String("db", "", "the SQLite database; default <vault>/.camelot/camelot.db"),
 		docRoots: fs.StringList("doc-roots", DefaultDocRoots, "document roots, relative to the vault"),
@@ -61,6 +100,12 @@ func Declare(fs *cli.FlagSet) *Loader {
 		zone:     fs.String("time-zone", "Asia/Tokyo", "the IANA time zone of pages and of document dates"),
 		logLevel: fs.String("log-level", "info", "debug, info, warn or error"),
 	}
+	l.homelab.enabled = fs.Bool("homelab-enabled", false, "serve also starts the homelab webhook receiver")
+	l.homelab.listen = fs.String("homelab-listen", DefaultHomelabListen, "the webhook receiver's address; loopback only unless --behind-proxy")
+	l.homelab.db = fs.String("homelab-db", "", "the Python pipeline's dita.db, read only: the default source of homelab import")
+	l.homelab.dedupe = fs.Int("homelab-dedupe-window-s", 600, "seconds after an alert closes in which a repeat reopens it")
+	l.homelab.routes = fs.StringList("homelab-routes", nil, "webhook routes, each path:SECRET_ENV[:signature-header] (header default "+SignatureHeader+"); the secret is read from the environment variable named")
+	return l
 }
 
 // Load validates the flags into a Config.
@@ -121,7 +166,65 @@ func (l *Loader) Load() (*Config, error) {
 	if err := c.LogLevel.UnmarshalText([]byte(*l.logLevel)); err != nil {
 		return nil, fmt.Errorf("invalid configuration: -log-level (env CAMELOT_LOG_LEVEL): %w", err)
 	}
+	if c.Homelab, err = l.loadHomelab(c); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+var (
+	routePath = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	envName   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
+	headerKey = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+)
+
+// loadHomelab validates the homelab block.
+func (l *Loader) loadHomelab(c *Config) (Homelab, error) {
+	h := Homelab{Enabled: *l.homelab.enabled, Listen: *l.homelab.listen, DB: *l.homelab.db, DedupeWindow: time.Duration(*l.homelab.dedupe) * time.Second}
+	host, _, err := net.SplitHostPort(h.Listen)
+	if err != nil {
+		return h, fmt.Errorf("invalid configuration: -homelab-listen (env CAMELOT_HOMELAB_LISTEN): %w", err)
+	}
+	if ip := net.ParseIP(host); !c.BehindProxy && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return h, fmt.Errorf("invalid configuration: -homelab-listen (env CAMELOT_HOMELAB_LISTEN): %q must be a loopback address", h.Listen)
+	}
+	if h.Enabled && h.Listen == c.Listen {
+		return h, fmt.Errorf("invalid configuration: -homelab-listen (env CAMELOT_HOMELAB_LISTEN): %q is the web server's address", h.Listen)
+	}
+	if *l.homelab.dedupe < 1 {
+		return h, fmt.Errorf("invalid configuration: -homelab-dedupe-window-s (env CAMELOT_HOMELAB_DEDUPE_WINDOW_S): %d (at least 1)", *l.homelab.dedupe)
+	}
+	seen := map[string]bool{}
+	for _, raw := range *l.homelab.routes {
+		parts := strings.Split(strings.TrimSpace(raw), ":")
+		r := Route{Path: parts[0], Header: SignatureHeader}
+		if len(parts) > 1 {
+			r.SecretEnv = parts[1]
+		}
+		if len(parts) > 2 {
+			r.Header = parts[2]
+		}
+		switch {
+		case len(parts) > 3 || !routePath.MatchString(r.Path):
+			return h, fmt.Errorf("invalid configuration: -homelab-routes (env CAMELOT_HOMELAB_ROUTES): %q is not path:SECRET_ENV[:header] with a lowercase path", raw)
+		case r.SecretEnv == "":
+			return h, fmt.Errorf("invalid configuration: -homelab-routes (env CAMELOT_HOMELAB_ROUTES): route %q has no secret_env; every route is signed", r.Path)
+		case !envName.MatchString(r.SecretEnv):
+			return h, fmt.Errorf("invalid configuration: -homelab-routes (env CAMELOT_HOMELAB_ROUTES): route %q: secret_env %q is not an environment variable name (A-Z, 0-9, _); put the secret in that variable, never here", r.Path, r.SecretEnv)
+		case !headerKey.MatchString(r.Header):
+			return h, fmt.Errorf("invalid configuration: -homelab-routes (env CAMELOT_HOMELAB_ROUTES): route %q: %q is not a header name", r.Path, r.Header)
+		case strings.EqualFold(r.Header, LegacySignatureHeader):
+			return h, fmt.Errorf("invalid configuration: -homelab-routes (env CAMELOT_HOMELAB_ROUTES): route %q: %s (V1) is refused; use %s", r.Path, LegacySignatureHeader, SignatureHeader)
+		case seen[r.Path]:
+			return h, fmt.Errorf("invalid configuration: -homelab-routes (env CAMELOT_HOMELAB_ROUTES): route %q twice", r.Path)
+		}
+		seen[r.Path] = true
+		h.Routes = append(h.Routes, r)
+	}
+	if h.Enabled && len(h.Routes) == 0 {
+		return h, errors.New("invalid configuration: -homelab-enabled (env CAMELOT_HOMELAB_ENABLED) needs -homelab-routes (env CAMELOT_HOMELAB_ROUTES)")
+	}
+	return h, nil
 }
 
 // findVault walks up from the working directory to the first directory holding tasks/TASK.md.

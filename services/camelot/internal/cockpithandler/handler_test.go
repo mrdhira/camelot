@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mrdhira/camelot/services/camelot/internal/alertmodel"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice/alertservicetest"
 	"github.com/mrdhira/camelot/services/camelot/internal/cockpithandler"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentmodel"
 	"github.com/mrdhira/camelot/services/camelot/internal/insightservice"
@@ -46,10 +49,15 @@ func newSite(t *testing.T) *site {
 	if _, err := h.Tasks.Update(context.Background(), &taskmodel.UpdateRequest{ID: "DITA-001", Folder: &folderName, Actor: "dita"}); err != nil {
 		t.Fatal(err)
 	}
+	alerts := alertservicetest.New(t, alertservice.Config{})
+	if _, err := alerts.OpenOrIncrement(context.Background(), &alertmodel.OpenRequest{Source: "uptime-kuma", Severity: "critical", Title: "Jellyfin is down",
+		Message: "<script>alert(2)</script>", DedupeKey: "kuma:jellyfin", Actor: "test"}); err != nil {
+		t.Fatal(err)
+	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := cockpithandler.NewServer("127.0.0.1:7700", []string{"127.0.0.1:7700", "camelot.localhost"}, logger)
 	cockpithandler.New(cockpithandler.Config{DocRoots: []string{taskservicetest.DocRoot}}, logger, h.Tasks, h.Docs,
-		insightservice.New(h.Tasks, h.Docs), h.Feed, searchservice.New(h.Tasks, h.Docs), h.Comments).Routes(srv)
+		insightservice.New(h.Tasks, h.Docs), h.Feed, searchservice.New(h.Tasks, h.Docs), h.Comments, alerts).Routes(srv)
 	return &site{h: h, srv: srv}
 }
 
@@ -110,6 +118,14 @@ func TestPages(t *testing.T) {
 		{name: "a file outside the card folder", path: "/tasks/DITA-001/files/..%2Fsecret.md", status: http.StatusNotFound, contains: "no such file"},
 		{name: "an unknown page", path: "/nope", status: http.StatusNotFound, contains: "There is no page here."},
 		{name: "health", path: "/healthz", status: http.StatusOK, contains: "ok"},
+		{name: "homelab: an open incident as a card", path: "/homelab", status: http.StatusOK, contains: `data-alert="1"`},
+		{name: "homelab: the summary header", path: "/homelab", status: http.StatusOK, contains: "Active alerts by source"},
+		{name: "homelab: severity is a meaning tag", path: "/homelab", status: http.StatusOK, contains: `data-tone="danger"`},
+		{name: "homelab: the message is escaped", path: "/homelab", status: http.StatusOK, contains: "&lt;script&gt;alert(2)"},
+		{name: "homelab: in the navigation", path: "/", status: http.StatusOK, contains: `href="/homelab"`},
+		{name: "homelab: a status view", path: "/homelab?status=resolved", status: http.StatusOK, contains: "Showing Resolved alerts"},
+		{name: "homelab: an unknown status", path: "/homelab?status=closed", status: http.StatusUnprocessableEntity, contains: "open, acked, resolved or aged_out"},
+		{name: "homelab: container updates", path: "/homelab/updates", status: http.StatusOK, contains: "No container updates in the ledger"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

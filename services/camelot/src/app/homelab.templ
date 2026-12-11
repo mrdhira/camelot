@@ -1,0 +1,93 @@
+package app
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/empty"
+
+	"github.com/mrdhira/camelot/services/camelot/internal/alertmodel"
+)
+
+// Homelab is the homelab board: the ledger's numbers, the active alerts by
+// source, and the alerts of the chosen view as cards.
+templ Homelab(p HomelabProps) {
+	@Layout("Homelab", NavHomelab, Scripts([]Component{ComponentTooltip})...) {
+		@PageHeader("Homelab", "Alerts from the homelab ledger as of "+When(p.Now)+". One card per incident; repeats are counted on it.") {
+			@button.Button(button.Props{Href: "/homelab/updates", Variant: button.VariantOutline}) {
+				Container updates
+			}
+		}
+		<div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+			@StatTile("Active", itoa(p.Summary.Active), alertmodel.FormulaActive, HomelabHref(""), toneIf(p.Summary.Active > 0, ToneYou))
+			for _, st := range alertmodel.Statuses {
+				if st != alertmodel.StatusOpen {
+					@StatTile(alertStatusLabel(st), itoa(p.Summary.ByStatus[st]), alertmodel.FormulaByStatus, HomelabHref(st), "")
+				}
+			}
+		</div>
+		@Section("Active alerts by source", alertmodel.FormulaBySource) {
+			if len(p.Summary.BySource) == 0 {
+				<p class="text-sm text-muted-foreground">No active alerts.</p>
+			} else {
+				@BarList("Active alerts by source", sourceBars(p.Summary))
+			}
+		}
+		@Section(homelabView(p.Status), itoa(len(p.Alerts))+" shown, newest last seen first") {
+			if p.Status != "" {
+				<p class="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm" role="status">
+					Showing { homelabView(p.Status) }.
+					<a href="/homelab" class="font-medium underline underline-offset-4">Show the active alerts</a>
+				</p>
+			}
+			if len(p.Alerts) == 0 {
+				@empty.Empty(empty.Props{Class: "border py-8"}) {
+					@empty.Header() {
+						@empty.Title() {
+							Nothing here
+						}
+						@empty.Description() {
+							No { homelabView(p.Status) } in the ledger.
+						}
+					}
+				}
+			} else {
+				<div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+					for _, a := range p.Alerts {
+						@alertCard(a, p)
+					}
+				</div>
+			}
+		}
+	}
+}
+
+// alertCard is one incident: its title, severity, status, source, count and when it was seen.
+templ alertCard(a *alertmodel.Alert, p HomelabProps) {
+	<article data-alert={ itoa(int(a.ID)) } class={ "grid gap-1.5 rounded-lg border bg-card p-2.5 text-sm shadow-xs", templ.KV("border-l-4 border-l-tone-you", a.Status == alertmodel.StatusOpen) }>
+		<h3 class="font-medium leading-snug">{ a.Title }</h3>
+		<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium">
+			@Tag(TagProps{Tone: SeverityTone(a.Severity), Filled: a.Severity == alertmodel.SeverityCritical && a.Status.Active(), Title: "severity"}) {
+				{ a.Severity }
+			}
+			@Tag(TagProps{Tone: AlertTone(a.Status), Title: "status"}) {
+				{ alertStatusLabel(a.Status) }
+			}
+			<span class="text-muted-foreground">{ plural(a.Count, "report", "reports") }</span>
+		</p>
+		<p class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+			<span>{ a.Source }</span>
+			if a.Service != "" {
+				<span>{ a.Service }</span>
+			}
+			<span class="font-mono">{ a.DedupeKey }</span>
+		</p>
+		if a.Message != "" {
+			<p class="text-xs text-muted-foreground">{ a.Message }</p>
+		}
+		<dl class="grid grid-cols-[auto_1fr] gap-x-2 text-xs">
+			<dt class="text-muted-foreground">First seen</dt>
+			<dd><time datetime={ ISO(a.FirstSeen) }>{ When(a.FirstSeen) }</time></dd>
+			<dt class="text-muted-foreground">Last seen</dt>
+			<dd><time datetime={ ISO(a.LastSeen) }>{ When(a.LastSeen) }</time> · { Ago(a.LastSeen, p.Now) }</dd>
+		</dl>
+	</article>
+}

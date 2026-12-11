@@ -12,8 +12,8 @@ Instructions for AI coding agents (and humans) working in this repository. Decis
 go.mod                              # the only module (ADR-002); tool templ
 services/camelot/                   # one binary
   main.go
-  cmd/                              # composition root: serve | task (list, show, create, update, move, delete) | doc (list, show, status) | comment (list, add, resolve) | insights | check | backup | import-board | export-board | mcp | probe; owner.go = the database's single-kernel guard (ADR-003)
-  config/                           # flags, each also CAMELOT_<NAME>: vault, db, doc-roots, listen (loopback only unless behind-proxy), hosts (the Host allow-list), behind-proxy, actor, time-zone, log-level
+  cmd/                              # composition root: serve | task (list, show, create, update, move, delete) | doc (list, show, status) | comment (list, add, resolve) | insights | check | backup | import-board | export-board | homelab (alerts, updates, resolve, age-out, import) | mcp | probe; owner.go = the database's single-kernel guard (ADR-003)
+  config/                           # flags, each also CAMELOT_<NAME>: vault, db, doc-roots, listen (loopback only unless behind-proxy), hosts (the Host allow-list), behind-proxy, actor, time-zone, log-level, homelab-{enabled, listen, db, dedupe-window-s, routes}
   internal/
     taskmodel/ taskrepository/{repository.go, sqlite/ (+ migrations/)} taskservice/ (+ taskservicetest/)   # cards, links, history events (SQLite, ADR-001)
     docmodel/  docrepository/{repository.go, markdown/, sqlite/ (+ migrations/)}  docservice/              # documents: Markdown files with frontmatter, read through os.Root; their history (snapshots + events, compare-and-set Sync every 30 s in serve, first sync a silent baseline)
@@ -21,8 +21,11 @@ services/camelot/                   # one binary
     feedmodel/ feedrepository/ feedservice/  # "what's new": card and document events after the seen marker (event IDs, never clocks); the change stamp live.js polls
     searchmodel/ searchservice/     # cards and documents for the ⌘K palette; Unicode-safe snippets
     insightmodel/ insightservice/   # flow measures, waiting, blocked, stale, document progress and gaps, data-quality check
+    alertmodel/ alertrepository/{repository.go, sqlite/ (+ migrations/), ditadb/} alertservice/ (+ alertservicetest/)   # the homelab alert ledger (docs/homelab.md): one row per incident, append-only transitions; dita.db read only
     cockpithandler/                 # the web UI: server.go (hardening), handler.go (routes and pages), search.go, comments.go
     mcphandler/                     # MCP over stdio (2025-11-25 initialize and 2026-07-28 server/discover)
+    webhookhandler/                 # POST /webhooks/{route} on its own loopback listener (--homelab-listen), V2-signed
+    jobshandler/                    # the homelab ledger as JSON on the web server (/api/homelab/...)
     pkg/                            # no app knowledge: frontmatter, markdown (goldmark, safe mode), sqlitedb, taskboard (legacy TASK.md parser)
   src/app/                          # templ pages (one package: layout with the ⌘K palette, theme toggle and side-panel sheet, cockpit, board, task + TaskPanel, insights, docs, comments, parts) + helpers.go, scripts.go (shadcn component scripts in bundle order), shell.go (header facts)
   src/assets/                       # assets.go (embedded, hashed names; shadcn scripts from the module), css/{tailwind.css, app.css (make css, committed)}, fonts/, vendor/, js/{theme,live,panel,palette,board}.js (theme.js runs in <head>: drives the header Switch, sun/moon; the system setting until flipped)
@@ -31,7 +34,7 @@ deployment/local/                   # docker-compose.yaml (project camelot-local
 scripts/camelot                     # agents' entry point: docker exec while the stack serves, else the native binary
 testdata/vault/                     # a fictional vault for the Playwright suite
 tests/playwright/                   # playwright-bdd features (pnpm)
-docs/adr/                           # decisions; docs/design.md: the design book
+docs/adr/                           # decisions; docs/design.md: the design book; docs/homelab.md: the homelab module
 ```
 
 ## Hard rules

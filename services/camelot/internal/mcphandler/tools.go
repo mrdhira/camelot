@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mrdhira/camelot/services/camelot/internal/alertmodel"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentmodel"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/docmodel"
@@ -88,7 +90,7 @@ func decode(args json.RawMessage, v any) error {
 }
 
 // newTools builds the tool list, in a fixed order.
-func newTools(config Config, taskSvc taskservice.Service, docSvc docservice.Service, insightSvc insightservice.Service, commentSvc commentservice.Service) []tool {
+func newTools(config Config, taskSvc taskservice.Service, docSvc docservice.Service, insightSvc insightservice.Service, commentSvc commentservice.Service, alertSvc alertservice.Service) []tool {
 	actor := func(a string) string {
 		if a == "" {
 			return config.Actor
@@ -476,6 +478,50 @@ func newTools(config Config, taskSvc taskservice.Service, docSvc docservice.Serv
 					return nil, err
 				}
 				return insightSvc.Check(ctx)
+			},
+		},
+		{
+			name:        "homelab.alerts.list",
+			title:       "List homelab alerts",
+			description: "Homelab alerts from the ledger, newest last_seen first: one row per incident, repeats counted on it. Filters combine.",
+			schema: object(map[string]any{
+				"status": str("open, acked, resolved or aged_out; empty for every status"),
+				"source": str("the source that raised them, such as uptime-kuma or beszel"),
+				"limit":  map[string]any{"type": "integer", "description": "at most this many (default 100, at most 1000)"},
+			}),
+			annotations: readOnly,
+			run: func(ctx context.Context, args json.RawMessage) (any, error) {
+				var a struct {
+					Status string `json:"status"`
+					Source string `json:"source"`
+					Limit  int    `json:"limit"`
+				}
+				if err := decode(args, &a); err != nil {
+					return nil, err
+				}
+				return alertSvc.List(ctx, &alertmodel.ListRequest{Status: a.Status, Source: a.Source, Limit: a.Limit})
+			},
+		},
+		{
+			name:        "homelab.alerts.resolve",
+			title:       "Resolve a homelab alert",
+			description: "Close an open or acked homelab alert, by its dedupe key or its id (one of the two), once the condition is fixed.",
+			schema: object(map[string]any{
+				"dedupe_key": str("the alert's dedupe key"),
+				"id":         map[string]any{"type": "integer", "description": "the alert's id"},
+				"actor":      str("your agent name"),
+			}),
+			annotations: writes,
+			run: func(ctx context.Context, args json.RawMessage) (any, error) {
+				var a struct {
+					DedupeKey string `json:"dedupe_key"`
+					ID        int64  `json:"id"`
+					Actor     string `json:"actor"`
+				}
+				if err := decode(args, &a); err != nil {
+					return nil, err
+				}
+				return alertSvc.Resolve(ctx, &alertmodel.ResolveRequest{DedupeKey: a.DedupeKey, ID: a.ID, Actor: actor(a.Actor)})
 			},
 		},
 	}

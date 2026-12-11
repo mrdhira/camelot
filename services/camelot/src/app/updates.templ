@@ -1,0 +1,70 @@
+package app
+
+import (
+	"github.com/axadrn/shadcn-templ/v2/components/button"
+	"github.com/axadrn/shadcn-templ/v2/components/table"
+)
+
+// HomelabUpdates is the container updates: what runs, what is available, and where the update stands.
+templ HomelabUpdates(p UpdatesProps) {
+	@Layout("Container updates", NavHomelab) {
+		@PageHeader("Container updates", "Image updates the homelab scanner found, as of "+When(p.Now)+": "+plural(len(p.Updates), "container", "containers")+".") {
+			@button.Button(button.Props{Href: "/homelab", Variant: button.VariantOutline}) {
+				Alerts
+			}
+		}
+		if len(p.Updates) == 0 {
+			<p class="text-sm text-muted-foreground">No container updates in the ledger. They arrive with camelot homelab import.</p>
+		} else {
+			<div class="overflow-x-auto" tabindex="0" role="region" aria-label="Container updates">
+				@table.Table() {
+					@table.Header() {
+						@table.Row() {
+							@table.Head() {
+								Container
+							}
+							@table.Head() {
+								Image
+							}
+							@table.Head() {
+								Running → latest
+							}
+							@table.Head() {
+								Status
+							}
+							@table.Head() {
+								Last applied
+							}
+						}
+					}
+					@table.Body() {
+						for _, u := range p.Updates {
+							@table.Row() {
+								@table.Cell() {
+									<span class="font-medium">{ u.Container }</span>
+									if u.ServiceName != "" && u.ServiceName != u.Container {
+										<span class="text-muted-foreground">{ " · " + u.ServiceName }</span>
+									}
+								}
+								@table.Cell() {
+									<span class="font-mono text-xs">{ orUnknown(u.Image) }</span>
+								}
+								@table.Cell(table.CellProps{Class: "tabular-nums"}) {
+									{ versionChange(u) }
+								}
+								@table.Cell() {
+									@Tag(TagProps{Tone: UpdateTone(u.Status)}) {
+										{ orUnknown(u.Status) }
+									}
+								}
+								@table.Cell(table.CellProps{Class: "tabular-nums"}) {
+									{ whenPtr(u.AppliedAt) }
+								}
+							}
+						}
+					}
+				}
+			</div>
+		}
+	}
+}

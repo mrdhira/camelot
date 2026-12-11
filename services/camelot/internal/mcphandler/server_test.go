@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mrdhira/camelot/services/camelot/internal/alertmodel"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice/alertservicetest"
 	"github.com/mrdhira/camelot/services/camelot/internal/insightservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/mcphandler"
 	"github.com/mrdhira/camelot/services/camelot/internal/taskservice/taskservicetest"
@@ -28,8 +31,12 @@ func serveGuarded(t *testing.T, guard func() error, lines ...string) map[float64
 	t.Helper()
 	h := taskservicetest.New(t)
 	h.Seed(t)
+	alerts := alertservicetest.New(t, alertservice.Config{})
+	if _, err := alerts.OpenOrIncrement(context.Background(), &alertmodel.OpenRequest{Source: "uptime-kuma", Title: "Jellyfin down", DedupeKey: "kuma:jellyfin", Actor: "test"}); err != nil {
+		t.Fatal(err)
+	}
 	server := mcphandler.New(mcphandler.Config{Name: "camelot", Version: "test", Actor: "dita", Guard: guard}, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		h.Tasks, h.Docs, insightservice.New(h.Tasks, h.Docs), h.Comments)
+		h.Tasks, h.Docs, insightservice.New(h.Tasks, h.Docs), h.Comments, alerts)
 	var out bytes.Buffer
 	if err := server.Serve(context.Background(), strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
 		t.Fatal(err)
@@ -141,6 +148,26 @@ func TestServe(t *testing.T) {
 			},
 		},
 		{
+			name: "homelab alerts: list, resolve, resolve again",
+			input: []string{
+				`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
+				`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+				`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"homelab.alerts.list","arguments":{"status":"open"}}}`,
+				`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"homelab.alerts.resolve","arguments":{"dedupe_key":"kuma:jellyfin","actor":"go-engineer"}}}`,
+				`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"homelab.alerts.resolve","arguments":{"id":1}}}`,
+				`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"homelab.alerts.list","arguments":{"status":"closed"}}}`,
+				`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"homelab.alerts.list","arguments":{"status":"resolved","limit":5}}}`,
+			},
+			expected: []check{
+				{2, []string{"result", "isError"}, false},
+				{2, []string{"result", "structuredContent", "limit"}, float64(100)},
+				{3, []string{"result", "isError"}, false},
+				{4, []string{"result", "isError"}, true},
+				{5, []string{"result", "isError"}, true},
+				{6, []string{"result", "structuredContent", "limit"}, float64(5)},
+			},
+		},
+		{
 			name:     "malformed JSON and unknown methods",
 			input:    []string{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, `{"jsonrpc":"2.0","id":2,"method":"resources/list","params":{}}`, `not json`},
 			expected: []check{{2, []string{"error", "code"}, float64(-32601)}, {0, []string{"error", "code"}, float64(-32700)}},
@@ -169,7 +196,7 @@ func TestToolsList(t *testing.T) {
 			t.Errorf("%v inputSchema.type = %v, want object", m["name"], at(m, "inputSchema", "type"))
 		}
 	}
-	want := "list_tasks get_task create_task update_task delete_task list_docs get_doc set_doc_status list_comments add_comment resolve_comment insights check"
+	want := "list_tasks get_task create_task update_task delete_task list_docs get_doc set_doc_status list_comments add_comment resolve_comment insights check homelab.alerts.list homelab.alerts.resolve"
 	if strings.Join(names, " ") != want {
 		t.Errorf("tools = %v, want %s", names, want)
 	}
