@@ -46,12 +46,17 @@ linters:
             - "**/internal/task*/**"
             - "**/internal/doc*/**"
             - "**/internal/insight*/**"
+            - "**/internal/alert*/**"
             - "**/internal/mcphandler/**"
+            - "**/internal/webhookhandler/**"
+            - "**/internal/jobshandler/**"
             - "**/internal/pkg/**"
           deny:
             - { pkg: github.com/mrdhira/camelot/services/camelot/src, desc: "only cockpithandler renders pages" }
             - { pkg: github.com/mrdhira/camelot/services/camelot/cmd, desc: "cmd composes; nothing imports it" }
             - { pkg: github.com/mrdhira/camelot/services/camelot/internal/cockpithandler, desc: "transports never import each other" }
+            - { pkg: github.com/mrdhira/camelot/services/camelot/internal/webhookhandler, desc: "transports never import each other" }
+            - { pkg: github.com/mrdhira/camelot/services/camelot/internal/jobshandler, desc: "transports never import each other" }
         # internal/pkg has no app knowledge.
         pkg-leaf:
           list-mode: lax
@@ -61,6 +66,7 @@ linters:
             - { pkg: github.com/mrdhira/camelot/services/camelot/internal/task, desc: "internal/pkg imports no domain" }
             - { pkg: github.com/mrdhira/camelot/services/camelot/internal/doc, desc: "internal/pkg imports no domain" }
             - { pkg: github.com/mrdhira/camelot/services/camelot/internal/insight, desc: "internal/pkg imports no domain" }
+            - { pkg: github.com/mrdhira/camelot/services/camelot/internal/alert, desc: "internal/pkg imports no domain" }
     forbidigo:
       analyze-types: true
       forbid:

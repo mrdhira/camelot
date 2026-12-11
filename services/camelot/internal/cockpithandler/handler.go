@@ -12,6 +12,8 @@ import (
 	"github.com/Wigata-Intech/w-tools/httpx"
 	"github.com/a-h/templ"
 
+	"github.com/mrdhira/camelot/services/camelot/internal/alertmodel"
+	"github.com/mrdhira/camelot/services/camelot/internal/alertservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentmodel"
 	"github.com/mrdhira/camelot/services/camelot/internal/commentservice"
 	"github.com/mrdhira/camelot/services/camelot/internal/docmodel"
@@ -50,11 +52,12 @@ type Handler struct {
 	feedSvc    feedservice.Service
 	searchSvc  searchservice.Service
 	commentSvc commentservice.Service
+	alertSvc   alertservice.Service
 }
 
 // New returns the handler.
-func New(config Config, logger *slog.Logger, taskSvc taskservice.Service, docSvc docservice.Service, insightSvc insightservice.Service, feedSvc feedservice.Service, searchSvc searchservice.Service, commentSvc commentservice.Service) *Handler {
-	return &Handler{config: config, logger: logger, taskSvc: taskSvc, docSvc: docSvc, insightSvc: insightSvc, feedSvc: feedSvc, searchSvc: searchSvc, commentSvc: commentSvc}
+func New(config Config, logger *slog.Logger, taskSvc taskservice.Service, docSvc docservice.Service, insightSvc insightservice.Service, feedSvc feedservice.Service, searchSvc searchservice.Service, commentSvc commentservice.Service, alertSvc alertservice.Service) *Handler {
+	return &Handler{config: config, logger: logger, taskSvc: taskSvc, docSvc: docSvc, insightSvc: insightSvc, feedSvc: feedSvc, searchSvc: searchSvc, commentSvc: commentSvc, alertSvc: alertSvc}
 }
 
 // Routes registers every page on s; pages get the header's facts (shell).
@@ -70,6 +73,8 @@ func (h *Handler) Routes(s *httpx.Server) {
 	s.Get("/board", h.board)
 	s.Post("/board", h.moveFallback)
 	s.Get("/insights", h.insights)
+	s.Get("/homelab", h.homelab)
+	s.Get("/homelab/updates", h.homelabUpdates)
 	s.Get("/check", h.check)
 	s.Get("/design", h.design)
 	s.Get("/tasks/new", h.taskNew)
@@ -301,6 +306,32 @@ func (h *Handler) insights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writePage(w, r, http.StatusOK, app.Insights(o))
+}
+
+// homelab is GET /homelab?status=: the ledger's numbers and the alerts of one status, the active ones by default.
+func (h *Handler) homelab(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	sum, err := h.alertSvc.Summary(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	list, err := h.alertSvc.List(r.Context(), &alertmodel.ListRequest{Status: status, ActiveOnly: status == "", Limit: alertmodel.MaxListLimit})
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.writePage(w, r, http.StatusOK, app.Homelab(app.HomelabProps{Summary: sum, Alerts: list.Alerts, Status: status, Now: time.Now().UTC()}))
+}
+
+// homelabUpdates is GET /homelab/updates: the container updates.
+func (h *Handler) homelabUpdates(w http.ResponseWriter, r *http.Request) {
+	updates, err := h.alertSvc.Updates(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.writePage(w, r, http.StatusOK, app.HomelabUpdates(app.UpdatesProps{Updates: updates, Now: time.Now().UTC()}))
 }
 
 // design is GET /design: the design book.
@@ -775,7 +806,8 @@ func (h *Handler) docStatus(w http.ResponseWriter, r *http.Request) {
 // userError maps a refusal the user can fix to its status.
 func userError(err error) (int, bool) {
 	switch {
-	case errors.Is(err, taskmodel.ErrNotFound), errors.Is(err, docmodel.ErrNotFound), errors.Is(err, taskmodel.ErrFileNotFound), errors.Is(err, commentmodel.ErrNotFound):
+	case errors.Is(err, taskmodel.ErrNotFound), errors.Is(err, docmodel.ErrNotFound), errors.Is(err, taskmodel.ErrFileNotFound), errors.Is(err, commentmodel.ErrNotFound),
+		errors.Is(err, alertmodel.ErrNotFound):
 		return http.StatusNotFound, true
 	case errors.Is(err, taskmodel.ErrStale), errors.Is(err, taskmodel.ErrExists):
 		return http.StatusConflict, true
@@ -783,7 +815,7 @@ func userError(err error) (int, bool) {
 		return http.StatusUnprocessableEntity, true
 	case errors.Is(err, taskmodel.ErrInvalidID), errors.Is(err, taskmodel.ErrInvalidStatus), errors.Is(err, taskmodel.ErrInvalidType),
 		errors.Is(err, taskmodel.ErrInvalidField), errors.Is(err, taskmodel.ErrInvalidLink), errors.Is(err, docmodel.ErrInvalid),
-		errors.Is(err, commentmodel.ErrInvalid):
+		errors.Is(err, commentmodel.ErrInvalid), errors.Is(err, alertmodel.ErrInvalid):
 		return http.StatusUnprocessableEntity, true
 	}
 	return 0, false
