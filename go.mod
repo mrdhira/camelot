@@ -10,7 +10,7 @@ require (
 	github.com/Wigata-Intech/w-tools/logger v0.2.0
 	github.com/a-h/templ v0.3.1118
 	github.com/axadrn/shadcn-templ/v2 v2.0.1
-	github.com/yuin/goldmark/v2 v2.1.16
+	github.com/yuin/goldmark/v2 v2.1.17
 	modernc.org/sqlite v1.62.0
 )
 
