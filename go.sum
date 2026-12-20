@@ -1,7 +1,7 @@
 github.com/Oudwins/tailwind-merge-go v0.2.2 h1:5CvKoyU8riD05wawuJpcr2OxtxHQHkSm+V6nCcsa/ao=
 github.com/Oudwins/tailwind-merge-go v0.2.2/go.mod h1:kkZodgOPvZQ8f7SIrlWkG/w1g9JTbtnptnePIh3V72U=
-github.com/Wigata-Intech/w-tools/cli v0.2.1 h1:yFWB0b0Udk8TSDU03+LVwhkEPRHQJY+JuC/5nFXfsnQ=
-github.com/Wigata-Intech/w-tools/cli v0.2.1/go.mod h1:2s7b2ofdZR/CDB3mL511Pq16VpCYbY2vmZgflnc5c0c=
+github.com/Wigata-Intech/w-tools/cli v0.2.2 h1:0Pwrj8ArR47oQa4kphVVPuoyGQLRU1IWud2ZmgZxaz4=
+github.com/Wigata-Intech/w-tools/cli v0.2.2/go.mod h1:v+feyUBD1tJpfezVbkJAvuZwws21FXMmNIqDT1cdz3k=
 github.com/Wigata-Intech/w-tools/httpx v0.2.6 h1:3BNJjaAexZVi+9fDBfQsdR1TNk7U+qvyYd2IIpYWiL0=
 github.com/Wigata-Intech/w-tools/httpx v0.2.6/go.mod h1:v8D/swDRGdWIpaANt3iM5xUDGfi63E70vpV9ggL7Fe4=
 github.com/Wigata-Intech/w-tools/logger v0.2.0 h1:FBsADuavv9oAOepIOXz4/yLf93uUUdOuI9j9SHbRRYg=

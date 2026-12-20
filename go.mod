@@ -5,7 +5,7 @@ go 1.27.4
 tool github.com/a-h/templ/cmd/templ
 
 require (
-	github.com/Wigata-Intech/w-tools/cli v0.2.1
+	github.com/Wigata-Intech/w-tools/cli v0.2.2
 	github.com/Wigata-Intech/w-tools/httpx v0.2.6
 	github.com/Wigata-Intech/w-tools/logger v0.2.0
 	github.com/a-h/templ v0.3.1118
